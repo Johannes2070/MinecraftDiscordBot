@@ -1,0 +1,18 @@
+﻿namespace MinecraftDiscordBot.Models
+{
+    public record class MinecraftAccount
+    {
+        public required Guid Uuid { get; set; }
+        public required string Username { get; set; }
+        public ulong DiscordUserId { get; set; }
+        public required DiscordUser DiscordUser { get; set; }
+        /// <summary>
+        /// RegisteredAt in UTC
+        /// </summary>
+        public DateTime RegisteredAt { get; set; }
+        public DateTime? RemovedAt { get; set; }
+
+
+        public ICollection<Ban> Bans { get; set; } = [];
+    }
+}
