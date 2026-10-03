@@ -25,17 +25,14 @@ internal class Program
 
         if (!File.Exists(settingsFile))
         {
-            var defaultConfiguration = new
+            var defaultConfiguration = new DefaultConfiguration
             {
                 Bot = new BotConfiguration()
             };
 
             var json = JsonSerializer.Serialize(
                 defaultConfiguration,
-                new JsonSerializerOptions
-                {
-                    WriteIndented = true
-                });
+                BotJsonContext.Default.DefaultConfiguration);
 
             await File.WriteAllTextAsync(settingsFile, json);
 
