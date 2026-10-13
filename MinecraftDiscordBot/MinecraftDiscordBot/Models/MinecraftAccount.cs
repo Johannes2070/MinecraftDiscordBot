@@ -4,8 +4,8 @@
     {
         public required Guid Uuid { get; set; }
         public required string Username { get; set; }
-        public ulong DiscordUserId { get; set; }
-        public required DiscordUser DiscordUser { get; set; }
+        public ulong? DiscordUserId { get; set; }
+        public DiscordUser? DiscordUser { get; set; }
         /// <summary>
         /// RegisteredAt in UTC
         /// </summary>

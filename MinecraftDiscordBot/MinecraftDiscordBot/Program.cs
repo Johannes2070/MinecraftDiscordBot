@@ -86,6 +86,8 @@ internal class Program
             client.BaseAddress = new Uri("https://api.mojang.com/");
         });
 
+        builder.Services.AddSingleton<MinecraftAccountService>();
+        builder.Services.AddSingleton<DiscordUserService>();
 
         // Add Interface Services
         builder.Services.AddSingleton<DiscordMinecraftService>();

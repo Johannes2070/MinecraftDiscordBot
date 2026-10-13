@@ -33,6 +33,7 @@ namespace MinecraftDiscordBot.Models.Configuration
             builder.HasOne(x => x.DiscordUser)
                 .WithMany(x => x.MinecraftAccounts)
                 .HasForeignKey(x => x.DiscordUserId)
+                .IsRequired(false)
                 .OnDelete(DeleteBehavior.Restrict);
         }
     }

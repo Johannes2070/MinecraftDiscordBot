@@ -16,17 +16,23 @@ namespace MinecraftDiscordBot.Discord.Commands
         private readonly IDbContextFactory<BotDbContext> _dbFactory;
         private readonly MinecraftProfileService _profileService;
         private readonly IWhitelistService _whitelistService;
+        private readonly DiscordUserService _discordUserService;
+        private readonly MinecraftAccountService _minecraftAccountService;
 
         public MinecraftCommands(
             IOptions<BotConfiguration> configuration,
             IDbContextFactory<BotDbContext> dbFactory,
             MinecraftProfileService profileService,
-            IWhitelistService whitelistService)
+            IWhitelistService whitelistService,
+            DiscordUserService discordUserService,
+            MinecraftAccountService minecraftAccountService)
         {
             _configuration = configuration.Value;
             _dbFactory = dbFactory;
             _profileService = profileService;
             _whitelistService = whitelistService;
+            _discordUserService = discordUserService;
+            _minecraftAccountService = minecraftAccountService;
         }
 
         [SlashCommand("add", "Register a Minecraft account.")]
@@ -34,21 +40,7 @@ namespace MinecraftDiscordBot.Discord.Commands
         {
             await using var db = await _dbFactory.CreateDbContextAsync();
 
-            // Get or create Discord account in DB
-            var discordAccount = await db.DiscordUsers
-                .FirstOrDefaultAsync(x => x.Id == Context.User.Id);
-
-            if (discordAccount == null)
-            {
-                discordAccount = new DiscordUser
-                {
-                    Id = Context.User.Id,
-                    JoinedAt = DateTime.UtcNow,
-                    IsActive = DiscordUserStatus.Active,
-                };
-
-                db.DiscordUsers.Add(discordAccount);
-            }
+            var discordAccount = await _discordUserService.GetUserAsync(Context.User.Id);
 
             if (!IsUserChannel())
             {
@@ -59,18 +51,17 @@ namespace MinecraftDiscordBot.Discord.Commands
                 return;
             }
 
-            // Check if this Minecraft account is already registered
-            var existingAccount = await db.MinecraftAccounts
-                .FirstOrDefaultAsync(x => x.Username == name);
+            var account = await _minecraftAccountService.GetAccountAsync(name);
 
-            if (existingAccount != null)
+            if (account.DiscordUserId != null)
             {
-                var hasAktiveBans = await db.Bans.Where(x => x.IsActive && x.MinecraftAccounts.Contains(existingAccount)).AnyAsync();
+                var hasAktiveBans = await db.Bans.Where(x => x.IsActive && x.MinecraftAccounts.Contains(account)).AnyAsync();
 
-                if (!hasAktiveBans)
+                if (!hasAktiveBans && account.RemovedAt != null && account.DiscordUserId.Value == discordAccount.Id)
                 {
+                    //TODO Readd
                     await RespondAsync(
-                        $"Minecraft account `{existingAccount.Username}` was readded.",
+                        $"Minecraft account `{account.Username}` was readded.",
                         ephemeral: true);
                     return;
                 }
@@ -81,40 +72,6 @@ namespace MinecraftDiscordBot.Discord.Commands
 
                 return;
             }
-
-            // Get UUID from Mojang
-            var profile = await _profileService.GetProfileAsync(name);
-
-            if (profile == null)
-            {
-                await RespondAsync(
-                    $"Minecraft player `{name}` was not found.",
-                    ephemeral: true);
-
-                return;
-            }
-
-            // Check if this Minecraft account is already registered
-            existingAccount = await db.MinecraftAccounts
-                .FirstOrDefaultAsync(x => x.Uuid == profile.Uuid);
-
-            if (existingAccount != null)
-            {
-                await RespondAsync(
-                    $"This Minecraft account is already registered.",
-                    ephemeral: true);
-
-                return;
-            }
-
-            var account = new MinecraftAccount
-            {
-                Uuid = profile.Uuid,
-                Username = profile.Name,
-                DiscordUserId = Context.User.Id,
-                RegisteredAt = DateTime.UtcNow,
-                DiscordUser = discordAccount
-            };
 
             // Check whether the Discord user is currently banned
             var activeBan = await db.Bans

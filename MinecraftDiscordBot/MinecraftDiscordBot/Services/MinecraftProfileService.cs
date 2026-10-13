@@ -13,27 +13,44 @@ namespace MinecraftDiscordBot.Services
         {
             if (string.IsNullOrWhiteSpace(playerName))
             {
-                throw new ArgumentException(
-                    "Minecraft player name cannot be empty.",
-                    nameof(playerName));
+                return null;
             }
 
             var response = await _httpClient.GetAsync(
                 $"users/profiles/minecraft/{Uri.EscapeDataString(playerName)}",
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
 
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            return await ProcessResponseAsync(response, cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<MinecraftProfile?> GetProfileAsync(
+            Guid uuid,
+            CancellationToken cancellationToken = default)
+        {
+            if (uuid != Guid.Empty)
+            {
+                return null;
+            }
+
+            var response = await _httpClient.GetAsync(
+                $"user/profile/{uuid:N}",
+                cancellationToken).ConfigureAwait(false);
+
+            return await ProcessResponseAsync(response, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<MinecraftProfile?> ProcessResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound ||
+                response.StatusCode == HttpStatusCode.NoContent)
             {
                 return null;
             }
 
             response.EnsureSuccessStatusCode();
 
-            var profile = await response.Content
-                .ReadFromJsonAsync<MinecraftProfile>(
-                    cancellationToken);
-
-            return profile;
+            return await response.Content.ReadFromJsonAsync<MinecraftProfile>(
+                cancellationToken).ConfigureAwait(false);
         }
     }
 
