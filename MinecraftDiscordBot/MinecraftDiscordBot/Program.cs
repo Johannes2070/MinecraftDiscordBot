@@ -3,6 +3,7 @@ using Discord.Interactions;
 using Discord.Rest;
 using Discord.WebSocket;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -46,6 +47,10 @@ internal class Program
 
         var builder = Host.CreateApplicationBuilder(args);
 
+
+        builder.Configuration
+            .SetBasePath(dataDirectory)
+            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
 
         // Configuration
         builder.Services
