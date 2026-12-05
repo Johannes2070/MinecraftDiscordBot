@@ -19,10 +19,7 @@ internal class Program
 {
     private static async Task Main(string[] args)
     {
-        var dataDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "data"
-        );
+        var dataDirectory = "/home/container/data";
 
         Directory.CreateDirectory(dataDirectory);
 
