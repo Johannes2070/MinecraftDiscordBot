@@ -19,7 +19,12 @@ internal class Program
 {
     private static async Task Main(string[] args)
     {
-        Directory.CreateDirectory("data");
+        var dataDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            "data"
+        );
+
+        Directory.CreateDirectory(dataDirectory);
 
         const string settingsFile = "appsettings.json";
 
@@ -52,7 +57,7 @@ internal class Program
 
         // Database
         builder.Services.AddDbContextFactory<BotDbContext>(options =>
-            options.UseSqlite("Data Source=data/bot.db"));
+            options.UseSqlite("Data Source="+ dataDirectory + "/bot.db"));
 
         // Start Discord Bot
         builder.Services.AddSingleton<DiscordSocketClient>(_ =>
