@@ -49,7 +49,7 @@ internal class Program
 
 
         builder.Configuration
-            .SetBasePath(dataDirectory)
+            .SetBasePath(homeDirectory)
             .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
 
         // Configuration
