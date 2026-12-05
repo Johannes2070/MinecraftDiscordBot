@@ -25,7 +25,7 @@ internal class Program
 
         Directory.CreateDirectory(dataDirectory);
 
-        const string settingsFile = homeDirectory + "appsettings.json";
+        const string settingsFile = homeDirectory + "/appsettings.json";
 
         if (!File.Exists(settingsFile))
         {
