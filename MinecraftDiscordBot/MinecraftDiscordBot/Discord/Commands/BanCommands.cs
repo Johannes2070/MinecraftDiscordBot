@@ -9,6 +9,7 @@ using MinecraftDiscordBot.Services;
 
 namespace MinecraftDiscordBot.Discord.Commands
 {
+    [Group("ban", "Bannt Minecraft Accounts")]
     public class BanCommands : InteractionModuleBase<SocketInteractionContext>
     {
         private readonly BotConfiguration _configuration;
