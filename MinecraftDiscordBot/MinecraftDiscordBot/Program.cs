@@ -19,11 +19,13 @@ internal class Program
 {
     private static async Task Main(string[] args)
     {
-        var dataDirectory = "/home/container/data";
+        const string homeDirectory = "/home/container";
+
+        const string dataDirectory = homeDirectory + "/data";
 
         Directory.CreateDirectory(dataDirectory);
 
-        const string settingsFile = "appsettings.json";
+        const string settingsFile = homeDirectory + "appsettings.json";
 
         if (!File.Exists(settingsFile))
         {
