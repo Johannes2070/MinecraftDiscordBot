@@ -96,7 +96,6 @@ internal class Program
         });
 
         builder.Services.AddSingleton<MinecraftAccountService>();
-        builder.Services.AddSingleton<DiscordUserService>();
 
         // Add Interface Services
         builder.Services.AddSingleton<DiscordMinecraftService>();

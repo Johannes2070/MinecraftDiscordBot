@@ -1,8 +1,6 @@
 ﻿using Discord.Interactions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MinecraftDiscordBot.Configuration;
-using MinecraftDiscordBot.Database;
 using MinecraftDiscordBot.Services;
 using System.Text;
 
@@ -12,22 +10,13 @@ namespace MinecraftDiscordBot.Discord.Commands
     public class MinecraftCommands : InteractionModuleBase<SocketInteractionContext>
     {
         private readonly BotConfiguration _configuration;
-        private readonly IDbContextFactory<BotDbContext> _dbFactory;
-        private readonly MinecraftProfileService _profileService;
-        private readonly IWhitelistService _whitelistService;
         private readonly MinecraftAccountService _minecraftAccountService;
 
         public MinecraftCommands(
             IOptions<BotConfiguration> configuration,
-            IDbContextFactory<BotDbContext> dbFactory,
-            MinecraftProfileService profileService,
-            IWhitelistService whitelistService,
             MinecraftAccountService minecraftAccountService)
         {
             _configuration = configuration.Value;
-            _dbFactory = dbFactory;
-            _profileService = profileService;
-            _whitelistService = whitelistService;
             _minecraftAccountService = minecraftAccountService;
         }
 
@@ -88,30 +77,26 @@ namespace MinecraftDiscordBot.Discord.Commands
 
             await DeferAsync(ephemeral: true);
 
-            await using var db = await _dbFactory.CreateDbContextAsync();
-
-            var account = await db.MinecraftAccounts
-                .Include(x => x.DiscordUser)
-                .FirstOrDefaultAsync(x =>
-                    x.Username == name &&
-                    x.RemovedAt == null);
-
-            if (account == null)
+            try
             {
-                await FollowupAsync(
-                    $"No active Minecraft account with the name `{name}` was found.",
-                    ephemeral: true);
-
-                return;
+                if (await _minecraftAccountService.RemoveAsync(name))
+                {
+                    await FollowupAsync(
+                        $"No active Minecraft account with the name `{name}` was found.",
+                        ephemeral: true);
+                }
+                else
+                {
+                    await FollowupAsync($"Minecraft account `{name}` was removed from the whitelist.");
+                }
             }
-
-            account.RemovedAt = DateTime.UtcNow;
-
-            await db.SaveChangesAsync();
-
-            await _whitelistService.RemoveAsync(account);
-
-            await FollowupAsync($"Minecraft account `{account.Username}` was removed from the whitelist.");
+            catch (Exception ex)
+            {
+                await Logger.LogAsync(ex);
+                await FollowupAsync(
+                        "Beim der Löschungung ist ein unbekannter Fehler aufgetreten.",
+                        ephemeral: true);
+            }
         }
 
         [SlashCommand("list", "List registered Minecraft accounts.")]
@@ -128,13 +113,7 @@ namespace MinecraftDiscordBot.Discord.Commands
 
             await DeferAsync(ephemeral: true);
 
-            await using var db = await _dbFactory.CreateDbContextAsync();
-
-            var accounts = await db.MinecraftAccounts
-                .Include(x => x.DiscordUser)
-                .Where(x => x.RemovedAt == null)
-                .OrderBy(x => x.Username)
-                .ToListAsync();
+            var accounts = await _minecraftAccountService.ListMinecraftAccountsAsync();
 
             if (accounts.Count == 0)
             {
@@ -172,12 +151,7 @@ namespace MinecraftDiscordBot.Discord.Commands
 
             await DeferAsync(ephemeral: true);
 
-            await using var db = await _dbFactory.CreateDbContextAsync();
-
-            var account = await db.MinecraftAccounts
-                .Include(x => x.DiscordUser)
-                .Include(x => x.Bans)
-                .FirstOrDefaultAsync(x => x.Username == name);
+            var account = await _minecraftAccountService.GetMinecraftAccountAsync(name);
 
             if (account == null)
             {
@@ -219,11 +193,6 @@ namespace MinecraftDiscordBot.Discord.Commands
             }
 
             await FollowupAsync(message.ToString());
-        }
-
-        private bool IsUserChannel()
-        {
-            return Context.Channel.Id == _configuration.UserChannelId;
         }
 
         private bool IsModerationChannel()

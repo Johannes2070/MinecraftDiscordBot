@@ -21,6 +21,31 @@ namespace MinecraftDiscordBot.Services
             _profileService = profileService;
         }
 
+        public async Task<MinecraftAccount?> GetMinecraftAccountAsync(string name, CancellationToken token = default)
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(token);
+
+            return await db.MinecraftAccounts
+                .Include(x => x.DiscordUser)
+                .Include(x => x.Bans)
+                .FirstOrDefaultAsync(x => x.Username == name, cancellationToken: token);
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="token"></param>
+        /// <returns></returns>
+        public async Task<List<MinecraftAccount>> ListMinecraftAccountsAsync(CancellationToken token = default){
+            await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
+
+            return await db.MinecraftAccounts
+                .Include(x => x.DiscordUser)
+                .Where(x => x.RemovedAt == null)
+                .OrderBy(x => x.Username)
+                .ToListAsync(cancellationToken: token).ConfigureAwait(false);
+        }
+
         /// <summary>
         /// 
         /// </summary>
