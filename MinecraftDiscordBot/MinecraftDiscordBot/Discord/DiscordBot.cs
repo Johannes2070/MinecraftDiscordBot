@@ -76,6 +76,7 @@ namespace MinecraftDiscordBot.Discord
                 await _interactions.RegisterCommandsToGuildAsync(
                     guild.Id);
             }
+            Console.WriteLine("BOT_READY");
         }
     }
 }

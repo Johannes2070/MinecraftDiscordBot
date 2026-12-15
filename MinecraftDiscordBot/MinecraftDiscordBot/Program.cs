@@ -3,6 +3,7 @@ using Discord.Interactions;
 using Discord.Rest;
 using Discord.WebSocket;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -19,9 +20,13 @@ internal class Program
 {
     private static async Task Main(string[] args)
     {
-        Directory.CreateDirectory("data");
+        const string homeDirectory = "/home/container";
 
-        const string settingsFile = "appsettings.json";
+        const string dataDirectory = homeDirectory + "/data";
+
+        Directory.CreateDirectory(dataDirectory);
+
+        const string settingsFile = homeDirectory + "/appsettings.json";
 
         if (!File.Exists(settingsFile))
         {
@@ -43,6 +48,10 @@ internal class Program
         var builder = Host.CreateApplicationBuilder(args);
 
 
+        builder.Configuration
+            .SetBasePath(homeDirectory)
+            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
+
         // Configuration
         builder.Services
             .AddOptions<BotConfiguration>()
@@ -52,7 +61,7 @@ internal class Program
 
         // Database
         builder.Services.AddDbContextFactory<BotDbContext>(options =>
-            options.UseSqlite("Data Source=data/bot.db"));
+            options.UseSqlite("Data Source="+ dataDirectory + "/bot.db"));
 
         // Start Discord Bot
         builder.Services.AddSingleton<DiscordSocketClient>(_ =>
