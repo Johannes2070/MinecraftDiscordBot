@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MinecraftDiscordBot.Configuration;
 using MinecraftDiscordBot.Database;
-using MinecraftDiscordBot.Models;
 using MinecraftDiscordBot.Services;
 using System.Text;
 
@@ -16,7 +15,6 @@ namespace MinecraftDiscordBot.Discord.Commands
         private readonly IDbContextFactory<BotDbContext> _dbFactory;
         private readonly MinecraftProfileService _profileService;
         private readonly IWhitelistService _whitelistService;
-        private readonly DiscordUserService _discordUserService;
         private readonly MinecraftAccountService _minecraftAccountService;
 
         public MinecraftCommands(
@@ -24,91 +22,56 @@ namespace MinecraftDiscordBot.Discord.Commands
             IDbContextFactory<BotDbContext> dbFactory,
             MinecraftProfileService profileService,
             IWhitelistService whitelistService,
-            DiscordUserService discordUserService,
             MinecraftAccountService minecraftAccountService)
         {
             _configuration = configuration.Value;
             _dbFactory = dbFactory;
             _profileService = profileService;
             _whitelistService = whitelistService;
-            _discordUserService = discordUserService;
             _minecraftAccountService = minecraftAccountService;
         }
 
         [SlashCommand("add", "Register a Minecraft account.")]
         public async Task Add(string name)
         {
-            await using var db = await _dbFactory.CreateDbContextAsync();
+            await DeferAsync(ephemeral: true);
 
-            var discordAccount = await _discordUserService.GetUserAsync(Context.User.Id);
-
-            if (!IsUserChannel())
+            try
             {
-                await RespondAsync(
-                    "This command can only be used in the Minecraft user channel.",
-                    ephemeral: true);
-
-                return;
-            }
-
-            var account = await _minecraftAccountService.GetAccountAsync(name);
-
-            if (account.DiscordUserId != null)
-            {
-                var hasAktiveBans = await db.Bans.Where(x => x.IsActive && x.MinecraftAccounts.Contains(account)).AnyAsync();
-
-                if (!hasAktiveBans && account.RemovedAt != null && account.DiscordUserId.Value == discordAccount.Id)
+                var result = await _minecraftAccountService.AddAsync(Context.User.Id, name);
+                string answer = result switch
                 {
-                    //TODO Readd
-                    await RespondAsync(
-                        $"Minecraft account `{account.Username}` was readded.",
+                    RegistrationResult.Success =>
+                        $"Dein Minecraft-Account **{name}** wurde erfolgreich registriert und zur Whitelist hinzugefügt!",
+
+                    RegistrationResult.RegisteredButBanned =>
+                        $"Dein Minecraft-Account **{name}** wurde registriert. Da dein Discord-Account jedoch gesperrt ist, erhältst du aktuell keinen Zugang zum Minecraft-Server.",
+
+                    RegistrationResult.AlreadyRegistered =>
+                        $"Dein Minecraft-Account **{name}** ist bereits registriert.",
+
+                    RegistrationResult.AccountNotFound =>
+                        $"Der Minecraft-Account **{name}** konnte nicht gefunden werden. Bitte überprüfe deinen Minecraft-Benutzernamen.",
+
+                    RegistrationResult.RegisteredToOtherDiscordUser =>
+                        $"Der Minecraft-Account **{name}** ist bereits mit einem anderen Discord-Account verknüpft.",
+
+                    RegistrationResult.MinecraftAccountBanned =>
+                        $"Der Minecraft-Account **{name}** ist vom Minecraft-Server ausgeschlossen und ist bereits registriert.",
+
+                    _ => "Bei der Registrierung ist ein unbekannter Fehler aufgetreten."
+                };
+                await FollowupAsync(
+                        answer,
                         ephemeral: true);
-                    return;
-                }
-
-                await RespondAsync(
-                    $"This Minecraft account is already registered.",
-                    ephemeral: true);
-
-                return;
             }
-
-            // Check whether the Discord user is currently banned
-            var activeBan = await db.Bans
-                .Include(x => x.MinecraftAccounts)
-                .FirstOrDefaultAsync(x =>
-                    x.DiscordUserId == Context.User.Id &&
-                    x.IsActive);
-
-            if (activeBan != null)
+            catch (Exception ex)
             {
-                // Account is registered, but not active because the owner is banned
-                account.RemovedAt = DateTime.UtcNow;
-
-                // Add the new Minecraft account to the existing ban
-                activeBan.MinecraftAccounts.Add(account);
-
-                db.MinecraftAccounts.Add(account);
-
-                await db.SaveChangesAsync();
-
-                await RespondAsync(
-                    $"Minecraft account `{account.Username}` was registered, but it is currently banned.",
-                    ephemeral: true);
-
-                return;
+                await Logger.LogAsync(ex);
+                await FollowupAsync(
+                        "Bei der Registrierung ist ein unbekannter Fehler aufgetreten.",
+                        ephemeral: true);
             }
-
-            // Normal registration
-            db.MinecraftAccounts.Add(account);
-
-            await db.SaveChangesAsync();
-
-            await _whitelistService.AddAsync(account);
-
-            await RespondAsync(
-                $"Minecraft account `{account.Username}` was registered.",
-                ephemeral: true);
         }
 
         [SlashCommand("remove", "Remove a Minecraft account.")]

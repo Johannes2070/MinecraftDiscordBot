@@ -23,5 +23,11 @@ namespace MinecraftDiscordBot.Services
 
             return Task.CompletedTask;
         }
+
+        public static Task LogAsync(Exception ex)
+        {
+            return LogAsync(ex.ToString());
+        }
+        
     }
 }
