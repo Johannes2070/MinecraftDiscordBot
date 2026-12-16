@@ -21,12 +21,97 @@ namespace MinecraftDiscordBot.Services
         }
 
         /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="discordId">The Discord User Id to ban.</param>
+        /// <param name="reason">The reason for the ban.</param>
+        /// <returns></returns>
+        public async Task<bool> BanDiscordAsync(ulong discordId, string reason, ulong bannedByDiscordUserId, CancellationToken token = default)
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
+            throw new NotImplementedException();
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="minecraftUsername">The Minecraft Username to ban.</param>
+        /// <param name="reason">The reason for the ban.</param>
+        /// <returns></returns>
+        public async Task<bool> BanMinecraftAsync(string minecraftUsername, string reason, ulong bannedByDiscordUserId, CancellationToken token = default)
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
+
+            try
+            {
+                var account = await GetAccountOrCreateAsync(
+                    db,
+                    minecraftUsername,
+                    x => x.Include(x => x.DiscordUser).
+                        ThenInclude(x => x.MinecraftAccounts),
+                    token).ConfigureAwait(false);
+
+                return await BanMinecarftAccountAsync(db, account, reason, bannedByDiscordUserId, token).ConfigureAwait(false);
+            }
+            catch (MinecraftPlayerNotFoundException)
+            {
+                return false;
+            }
+
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="minecraftUuid">The Minecraft Users UUID to ban.</param>
+        /// <param name="reason">The reason for the ban.</param>
+        /// <returns></returns>
+        public async Task<bool> BanUuidAsync(Guid minecraftUuid, string reason, ulong bannedByDiscordUserId, CancellationToken token = default)
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
+
+            try
+            {
+                var account = await GetAccountOrCreateAsync(
+                    db,
+                    minecraftUuid,
+                    x => x.Include(x => x.DiscordUser).
+                        ThenInclude(x => x.MinecraftAccounts),
+                    token).ConfigureAwait(false);
+
+                return await BanMinecarftAccountAsync(db, account, reason, bannedByDiscordUserId, token).ConfigureAwait(false);
+            }
+            catch (MinecraftPlayerNotFoundException)
+            {
+                return false;
+            }
+        }
+
+        private async Task<bool> BanMinecarftAccountAsync(BotDbContext db, MinecraftAccount? account, string reason, ulong bannedByDiscordUserId, CancellationToken token = default)
+        {
+            if (account == null)
+            {
+                return false;//MinecraftAccount nicht gefunden
+            }
+            if (account.DiscordUser != null)
+            {
+                return await BanDiscordUserAsync(db, account.DiscordUser, reason, bannedByDiscordUserId, token).ConfigureAwait(false);
+            }
+            throw new NotImplementedException();
+        }
+
+        private async Task<bool> BanDiscordUserAsync(BotDbContext db, DiscordUser discordUser, string reason, ulong bannedByDiscordUserId, CancellationToken token = default)
+        {
+            throw new NotImplementedException();
+        }
+
+        /// <summary>
         /// Marks a Discord user as inactive when they leave the Discord server
         /// and removes all active Minecraft accounts from the server whitelist.
         /// </summary>
         /// <param name="discordId">The Discord user ID.</param>
         /// <param name="token">Cancellation token.</param>
-        public async Task DiscordUserLeave(ulong discordId, CancellationToken token = default)
+        public async Task DiscordUserLeaveAsync(ulong discordId, CancellationToken token = default)
         {
             await Logger.LogAsync($"[DiscordLeave] Discord user left: DiscordId={discordId}").ConfigureAwait(false);
             await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
@@ -77,17 +162,20 @@ namespace MinecraftDiscordBot.Services
         /// <summary>
         /// 
         /// </summary>
-        /// <param name="name"></param>
+        /// <param name="minecraftUsername"></param>
         /// <param name="token"></param>
         /// <returns></returns>
-        public async Task<MinecraftAccount?> GetMinecraftAccountAsync(string name, CancellationToken token = default)
+        public async Task<MinecraftAccount?> GetMinecraftAccountAsync(string minecraftUsername, CancellationToken token = default)
         {
             await using var db = await _dbFactory.CreateDbContextAsync(token);
 
-            return await db.MinecraftAccounts
-                .Include(x => x.DiscordUser)
-                .Include(x => x.Bans)
-                .FirstOrDefaultAsync(x => x.Username == name, cancellationToken: token);
+
+            return await GetAccountOrCreateAsync(
+                db,
+                minecraftUsername,
+                x => x.Include(x => x.DiscordUser)
+                    .Include(x => x.Bans),
+                token).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -123,7 +211,7 @@ namespace MinecraftDiscordBot.Services
             MinecraftAccount account;
             try
             {
-                account = await GetAccountOrCreateAsync(db, minecraftUsername, token).ConfigureAwait(false);
+                account = await GetAccountOrCreateAsync(db, minecraftUsername, token: token).ConfigureAwait(false);
             }
             catch (MinecraftPlayerNotFoundException)
             {
@@ -214,12 +302,7 @@ namespace MinecraftDiscordBot.Services
             {
                 var accountResult = await GetAccountAsync(db, minecraftUsername, token: token).ConfigureAwait(false);
 
-                minecraftAccount = accountResult switch
-                {
-                    AccountAndProfile(var account, _) => account,
-                    AccountOnly(var account) => account,
-                    _ => null
-                };
+                minecraftAccount = accountResult.TryGetMinecraftAccount();
             }
             catch (MinecraftPlayerNotFoundException)
             {
@@ -268,15 +351,44 @@ namespace MinecraftDiscordBot.Services
         /// <param name="token"></param>
         /// <returns></returns>
         /// <exception cref="MinecraftPlayerNotFoundException"></exception>
-        private async Task<MinecraftAccount> GetAccountOrCreateAsync(BotDbContext db, string minecraftUsername, CancellationToken token = default)
+        private async Task<MinecraftAccount> GetAccountOrCreateAsync(
+            BotDbContext db,
+            string minecraftUsername,
+            Func<IQueryable<MinecraftAccount>, IQueryable<MinecraftAccount>>? includes = null,
+            CancellationToken token = default)
         {
-            var result = await GetAccountAsync(db, minecraftUsername, true, token).ConfigureAwait(false);
+            var result = await GetAccountAsync(db, minecraftUsername, true, includes, token).ConfigureAwait(false);
 
             return result switch
             {
                 AccountAndProfile(var account, _) => account,
                 AccountOnly(var account) => account,
-                ProfileOnly(var profile) => await CreateAccountAsync(db, profile, token).ConfigureAwait(false),
+                ProfileOnly(var profile) => CreateAccount(db, profile),
+                null => throw new NullReferenceException(nameof(result)),
+                _ => throw new InvalidOperationException("Unknown result type.")
+            };
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="minecraftUuid"></param>
+        /// <param name="token"></param>
+        /// <returns></returns>
+        /// <exception cref="MinecraftPlayerNotFoundException"></exception>
+        private async Task<MinecraftAccount?> GetAccountOrCreateAsync(
+            BotDbContext db,
+            Guid minecraftUuid,
+            Func<IQueryable<MinecraftAccount>, IQueryable<MinecraftAccount>>? includes = null,
+            CancellationToken token = default)
+        {
+            var result = await GetAccountAsync(db, minecraftUuid, true, includes, token).ConfigureAwait(false);
+
+            return result switch
+            {
+                AccountAndProfile(var account, _) => account,
+                AccountOnly(var account) => account,
+                ProfileOnly(var profile) => CreateAccount(db, profile),
                 null => throw new NullReferenceException(nameof(result)),
                 _ => throw new InvalidOperationException("Unknown result type.")
             };
@@ -291,9 +403,14 @@ namespace MinecraftDiscordBot.Services
         /// <param name="token"></param>
         /// <returns></returns>
         /// <exception cref="MinecraftPlayerNotFoundException"></exception>
-        private async Task<MinecraftAccountResult> GetAccountAsync(BotDbContext db, string minecraftUsername, bool update = false, CancellationToken token = default)
+        private async Task<MinecraftAccountResult> GetAccountAsync(
+            BotDbContext db,
+            string minecraftUsername,
+            bool update = false,
+            Func<IQueryable<MinecraftAccount>, IQueryable<MinecraftAccount>>? includes = null,
+            CancellationToken token = default)
         {
-            var account = await GetAccountDBAsync(db, minecraftUsername, token).ConfigureAwait(false);
+            var account = await GetAccountDBAsync(db, minecraftUsername, includes, token).ConfigureAwait(false);
 
             if (account != null)
             {
@@ -303,7 +420,7 @@ namespace MinecraftDiscordBot.Services
             // Get Profile from Mojang
             var profile = (await _profileService.GetProfileAsync(minecraftUsername, token).ConfigureAwait(false)) ?? throw new MinecraftPlayerNotFoundException(minecraftUsername);
 
-            account = await GetAccountDBAsync(db, profile.Uuid, token).ConfigureAwait(false);
+            account = await GetAccountDBAsync(db, profile.Uuid, includes, token).ConfigureAwait(false);
 
             if (account != null && update)
             {
@@ -318,7 +435,49 @@ namespace MinecraftDiscordBot.Services
             return new ProfileOnly(profile);
         }
 
-        public abstract record MinecraftAccountResult;
+
+        private async Task<MinecraftAccountResult> GetAccountAsync(
+            BotDbContext db,
+            Guid minecraftUuid,
+            bool update, Func<IQueryable<MinecraftAccount>, IQueryable<MinecraftAccount>>? includes = null,
+            CancellationToken token = default)
+        {
+            var account = await GetAccountDBAsync(db, minecraftUuid, includes, token).ConfigureAwait(false);
+
+            MinecraftProfile profile;
+
+            if (account != null)
+            {
+                // Get Profile from Mojang
+                profile = (await _profileService.GetProfileAsync(minecraftUuid, token).ConfigureAwait(false)) ?? throw new MinecraftPlayerNotFoundException(minecraftUuid);
+
+                if (update)
+                {
+                    if (account.RemovedAt != null)
+                    {
+                        UpdateAccount(account, profile);
+                    }
+
+                    return new AccountAndProfile(account, profile);
+                }
+                return new AccountOnly(account);
+            }
+            // Get Profile from Mojang
+            profile = (await _profileService.GetProfileAsync(minecraftUuid, token).ConfigureAwait(false)) ?? throw new MinecraftPlayerNotFoundException(minecraftUuid);
+
+
+            return new ProfileOnly(profile);
+        }
+
+        public abstract record MinecraftAccountResult
+        {
+            public MinecraftAccount? TryGetMinecraftAccount() => this switch
+            {
+                AccountAndProfile(var account, _) => account,
+                AccountOnly(var account) => account,
+                _ => null
+            };
+        }
 
         public sealed record AccountOnly(MinecraftAccount Account)
             : MinecraftAccountResult;
@@ -331,35 +490,12 @@ namespace MinecraftDiscordBot.Services
             MinecraftProfile Profile)
             : MinecraftAccountResult;
 
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="uuid"></param>
-        /// <param name="token"></param>
-        /// <returns></returns>
-        /// <exception cref="MinecraftPlayerNotFoundException"></exception>
-        public async Task<MinecraftAccount> GetAccountAsync(Guid uuid, CancellationToken token = default)
-        {
-            await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
-
-            var account = await GetAccountDBAsync(db, uuid, token).ConfigureAwait(false);
-            if (account != null)
-            {
-                return account;
-            }
-
-            // Get Profile from Mojang
-            var profile = (await _profileService.GetProfileAsync(uuid, token).ConfigureAwait(false)) ?? throw new MinecraftPlayerNotFoundException(uuid);
-
-            return await CreateAccountAsync(db, profile, token).ConfigureAwait(false);
-        }
-
         private static void UpdateAccount(MinecraftAccount account, MinecraftProfile profile)
         {
             account.Username = profile.Name;
         }
 
-        private static async Task<MinecraftAccount> CreateAccountAsync(BotDbContext db, MinecraftProfile minecraftProfile, CancellationToken token = default)
+        private static MinecraftAccount CreateAccount(BotDbContext db, MinecraftProfile minecraftProfile)
         {
             MinecraftAccount account = new()
             {
@@ -372,20 +508,36 @@ namespace MinecraftDiscordBot.Services
             return entity.Entity;
         }
 
-        private static async Task<MinecraftAccount?> GetAccountDBAsync(BotDbContext db, Guid uuid, CancellationToken token = default)
+        private static async Task<MinecraftAccount?> GetAccountDBAsync(
+            BotDbContext db,
+            Guid uuid,
+            Func<IQueryable<MinecraftAccount>, IQueryable<MinecraftAccount>>? includes = null,
+            CancellationToken token = default)
         {
-            var existingAccount = await db.MinecraftAccounts
-                .FirstOrDefaultAsync(x => x.Uuid == uuid, cancellationToken: token).ConfigureAwait(false);
+            IQueryable<MinecraftAccount> query = db.MinecraftAccounts;
 
-            return existingAccount;
+            if (includes != null)
+                query = includes(query);
+
+            return await query
+                .FirstOrDefaultAsync(x => x.Uuid == uuid, cancellationToken: token)
+                .ConfigureAwait(false);
         }
 
-        private static async Task<MinecraftAccount?> GetAccountDBAsync(BotDbContext db, string name, CancellationToken token = default)
+        private static async Task<MinecraftAccount?> GetAccountDBAsync(
+            BotDbContext db,
+            string name,
+            Func<IQueryable<MinecraftAccount>, IQueryable<MinecraftAccount>>? includes = null,
+            CancellationToken token = default)
         {
-            var existingAccount = await db.MinecraftAccounts
-                .FirstOrDefaultAsync(x => x.Username == name, cancellationToken: token).ConfigureAwait(false);
+            IQueryable<MinecraftAccount> query = db.MinecraftAccounts;
 
-            return existingAccount;
+            if (includes != null)
+                query = includes(query);
+
+            return await query
+                .FirstOrDefaultAsync(x => x.Username == name, cancellationToken: token)
+                .ConfigureAwait(false);
         }
 
 

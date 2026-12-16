@@ -58,7 +58,7 @@ namespace MinecraftDiscordBot.Discord.Events
             {
                 try
                 {
-                    await _minecraftAccountService.DiscordUserLeave(discordId);
+                    await _minecraftAccountService.DiscordUserLeaveAsync(discordId);
                 }
                 catch (Exception ex)
                 {
@@ -73,7 +73,7 @@ namespace MinecraftDiscordBot.Discord.Events
 
         private Task UserLeftAsync(SocketGuild guild, SocketUser user)
         {
-            return _minecraftAccountService.DiscordUserLeave(user.Id);
+            return _minecraftAccountService.DiscordUserLeaveAsync(user.Id);
         }
     }
 }
