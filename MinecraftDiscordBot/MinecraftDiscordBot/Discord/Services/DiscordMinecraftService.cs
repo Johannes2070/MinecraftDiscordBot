@@ -29,12 +29,12 @@ namespace MinecraftDiscordBot.Discord.Services
                 $"[WHITELIST REMOVE] `{account.Username}` ({account.Uuid})");
         }
 
-        public async Task BanAsync(IEnumerable<MinecraftAccount> accounts)
+        public async Task BanAsync(IEnumerable<MinecraftAccount> accounts, string reason)
         {
             foreach (var account in accounts)
             {
                 await SendActionAsync(
-                    $"[BAN] `{account.Username}` ({account.Uuid})");
+                    $"[BAN] `{account.Username}` ({account.Uuid}) for \"{reason}\"");
             }
         }
 

@@ -39,7 +39,7 @@ namespace MinecraftDiscordBot.Discord.Commands
                     RegistrationResult.AlreadyRegistered =>
                         $"Dein Minecraft-Account **{name}** ist bereits registriert.",
 
-                    RegistrationResult.AccountNotFound =>
+                    RegistrationResult.MinecraftAccountNotFound =>
                         $"Der Minecraft-Account **{name}** konnte nicht gefunden werden. Bitte überprüfe deinen Minecraft-Benutzernamen.",
 
                     RegistrationResult.RegisteredToOtherDiscordUser =>

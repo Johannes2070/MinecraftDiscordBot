@@ -4,6 +4,6 @@ namespace MinecraftDiscordBot.Services
 {
     public interface IBanService
     {
-        Task BanAsync(IEnumerable<MinecraftAccount> accounts);
+        Task BanAsync(IEnumerable<MinecraftAccount> accounts, string reason);
     }
 }
