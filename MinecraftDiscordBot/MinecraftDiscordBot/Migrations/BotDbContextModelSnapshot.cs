@@ -112,7 +112,7 @@ namespace MinecraftDiscordBot.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<ulong>("DiscordUserId")
+                    b.Property<ulong?>("DiscordUserId")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("RegisteredAt")
@@ -188,8 +188,7 @@ namespace MinecraftDiscordBot.Migrations
                     b.HasOne("MinecraftDiscordBot.Models.DiscordUser", "DiscordUser")
                         .WithMany("MinecraftAccounts")
                         .HasForeignKey("DiscordUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("DiscordUser");
                 });
