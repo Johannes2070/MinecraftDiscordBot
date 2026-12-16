@@ -197,6 +197,7 @@ namespace MinecraftDiscordBot.Services
                 IsActive = true
             };
 
+            await UpdateAccountAsync(account, token).ConfigureAwait(false);
             ban.MinecraftAccounts.Add(account);
 
             db.Bans.Add(ban);
@@ -253,6 +254,7 @@ namespace MinecraftDiscordBot.Services
 
             foreach (var account in discordUser.MinecraftAccounts)
             {
+                await UpdateAccountAsync(account, token).ConfigureAwait(false);
                 ban.MinecraftAccounts.Add(account);
             }
 
@@ -303,6 +305,7 @@ namespace MinecraftDiscordBot.Services
 
             foreach (var account in activeAccounts)
             {
+                await UpdateAccountAsync(account, token).ConfigureAwait(false);
                 account.RemovedAt = DateTime.UtcNow;
             }
 
@@ -658,6 +661,29 @@ namespace MinecraftDiscordBot.Services
             MinecraftProfile Profile)
             : MinecraftAccountResult;
 
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="account"></param>
+        /// <exception cref="NotImplementedException"></exception>
+        private async Task UpdateAccountAsync(MinecraftAccount account, CancellationToken token = default)
+        {
+            var profile = await _profileService.GetProfileAsync(account.Uuid, token).ConfigureAwait(false);
+
+            if (profile == null)
+            {
+                //Should never happen
+                return;
+            }
+
+            UpdateAccount(account, profile);
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="account"></param>
+        /// <param name="profile"></param>
         private static void UpdateAccount(MinecraftAccount account, MinecraftProfile profile)
         {
             account.Username = profile.Name;
