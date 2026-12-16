@@ -4,6 +4,7 @@ using Discord.WebSocket;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using MinecraftDiscordBot.Configuration;
+using MinecraftDiscordBot.Discord.Events;
 using MinecraftDiscordBot.Services;
 
 namespace MinecraftDiscordBot.Discord
@@ -19,8 +20,11 @@ namespace MinecraftDiscordBot.Discord
             DiscordSocketClient client,
             IOptions<BotConfiguration> configuration,
             IServiceProvider services,
-            InteractionService interactions)
+            InteractionService interactions,
+            MemberEvents memberEvents)
         {
+            _ = memberEvents;
+
             _client = client;
             _configuration = configuration.Value;
 

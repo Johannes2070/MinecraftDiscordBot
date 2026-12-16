@@ -1,5 +1,4 @@
-﻿using Discord;
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using MinecraftDiscordBot.Database;
 using MinecraftDiscordBot.Exceptions;
 using MinecraftDiscordBot.Models;
@@ -21,6 +20,66 @@ namespace MinecraftDiscordBot.Services
             _profileService = profileService;
         }
 
+        /// <summary>
+        /// Marks a Discord user as inactive when they leave the Discord server
+        /// and removes all active Minecraft accounts from the server whitelist.
+        /// </summary>
+        /// <param name="discordId">The Discord user ID.</param>
+        /// <param name="token">Cancellation token.</param>
+        public async Task DiscordUserLeave(ulong discordId, CancellationToken token = default)
+        {
+            await Logger.LogAsync($"[DiscordLeave] Discord user left: DiscordId={discordId}").ConfigureAwait(false);
+            await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
+
+            var discordAccount = await db.DiscordUsers
+                .Include(x => x.MinecraftAccounts)
+                .FirstOrDefaultAsync(x => x.Id == discordId, cancellationToken: token).ConfigureAwait(false);
+
+            if (discordAccount == null)
+            {
+                await Logger.LogAsync($"[DiscordLeave] Discord user not found: DiscordId={discordId}").ConfigureAwait(false);
+                return;
+            }
+
+            discordAccount.IsActive = DiscordUserStatus.Inactive;
+            discordAccount.LeftAt = DateTime.UtcNow;
+
+            var activeAccounts = discordAccount.MinecraftAccounts
+                .Where(x => x.RemovedAt == null)
+                .ToList();
+
+            foreach (var account in activeAccounts)
+            {
+                account.RemovedAt = DateTime.UtcNow;
+            }
+
+            await db.SaveChangesAsync(token).ConfigureAwait(false);
+
+            await Logger.LogAsync($"[DiscordLeave] Discord user deactivated: DiscordId={discordId}, MinecraftAccounts={activeAccounts.Count}").ConfigureAwait(false);
+
+            foreach (var account in activeAccounts)
+            {
+                try
+                {
+                    await _whitelistService.RemoveAsync(account);
+
+                    await Logger.LogAsync($"[DiscordLeave] Minecraft account removed from whitelist: UUID={account.Uuid}");
+                }
+                catch (Exception ex)
+                {
+                    await Logger.LogAsync($"[DiscordLeave] Failed to remove Minecraft account from whitelist: DiscordId={discordId}, MinecraftUuid={account.Uuid}\n{ex}");
+                }
+            }
+
+            await Logger.LogAsync($"[DiscordLeave] Processing completed: DiscordId={discordId}, RemovedAccounts={activeAccounts.Count}").ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 
+        /// </summary>
+        /// <param name="name"></param>
+        /// <param name="token"></param>
+        /// <returns></returns>
         public async Task<MinecraftAccount?> GetMinecraftAccountAsync(string name, CancellationToken token = default)
         {
             await using var db = await _dbFactory.CreateDbContextAsync(token);
@@ -36,7 +95,8 @@ namespace MinecraftDiscordBot.Services
         /// </summary>
         /// <param name="token"></param>
         /// <returns></returns>
-        public async Task<List<MinecraftAccount>> ListMinecraftAccountsAsync(CancellationToken token = default){
+        public async Task<List<MinecraftAccount>> ListMinecraftAccountsAsync(CancellationToken token = default)
+        {
             await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
 
             return await db.MinecraftAccounts
@@ -146,7 +206,7 @@ namespace MinecraftDiscordBot.Services
         public async Task<bool> RemoveAsync(string minecraftUsername, CancellationToken token = default)
         {
             await Logger.LogAsync($"[AccountRemoval] Removal requested: MinecraftName={minecraftUsername}").ConfigureAwait(false);
-            
+
             await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
 
             MinecraftAccount? minecraftAccount;

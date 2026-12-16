@@ -20,13 +20,18 @@ internal class Program
 {
     private static async Task Main(string[] args)
     {
-        const string homeDirectory = "/home/container";
+        string homeDirectory = Environment.GetEnvironmentVariable("APP_DATA_DIR") ?? Path.Combine(
+            Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData
+                ),
+                "MinecraftDiscordBot"
+            );
 
-        const string dataDirectory = homeDirectory + "/data";
+        string dataDirectory = homeDirectory + "/data";
 
         Directory.CreateDirectory(dataDirectory);
 
-        const string settingsFile = homeDirectory + "/appsettings.json";
+        string settingsFile = homeDirectory + "/appsettings.json";
 
         if (!File.Exists(settingsFile))
         {
@@ -61,7 +66,7 @@ internal class Program
 
         // Database
         builder.Services.AddDbContextFactory<BotDbContext>(options =>
-            options.UseSqlite("Data Source="+ dataDirectory + "/bot.db"));
+            options.UseSqlite("Data Source=" + dataDirectory + "/bot.db"));
 
         // Start Discord Bot
         builder.Services.AddSingleton<DiscordSocketClient>(_ =>

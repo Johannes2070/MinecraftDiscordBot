@@ -1,6 +1,5 @@
-﻿using Discord.WebSocket;
-using Microsoft.EntityFrameworkCore;
-using MinecraftDiscordBot.Database;
+﻿using Discord;
+using Discord.WebSocket;
 using MinecraftDiscordBot.Services;
 
 namespace MinecraftDiscordBot.Discord.Events
@@ -8,52 +7,73 @@ namespace MinecraftDiscordBot.Discord.Events
     public class MemberEvents
     {
         private readonly DiscordSocketClient _client;
-        private readonly IDbContextFactory<BotDbContext> _dbContextFactory;
-        private readonly IWhitelistService _whitelistService;
+        private readonly MinecraftAccountService _minecraftAccountService;
 
+        private bool _startupCheckCompleted;
         public MemberEvents(
             DiscordSocketClient client,
-            IDbContextFactory<BotDbContext> dbContextFactory,
-            IWhitelistService whitelistService)
+            MinecraftAccountService minecraftAccountService)
         {
             _client = client;
-            _dbContextFactory = dbContextFactory;
-            _whitelistService = whitelistService;
+            _minecraftAccountService = minecraftAccountService;
 
             _client.UserLeft += UserLeftAsync;
+            _client.Ready += ReadyAsync;
         }
 
-        private async Task UserLeftAsync(SocketGuild guild, SocketUser user)
+        private async Task ReadyAsync()
         {
-            await using var db = await _dbContextFactory.CreateDbContextAsync();
+            if (_startupCheckCompleted)
+                return;
 
-            var discordAccount = await db.DiscordUsers
-                .Include(x => x.MinecraftAccounts)
-                .FirstOrDefaultAsync(x => x.Id == user.Id);
+            _startupCheckCompleted = true;
 
-            if (discordAccount == null)
+            // Startup-Abgleich
+
+            var guild = _client.Guilds.FirstOrDefault();
+
+            if (guild == null)
             {
+                await Logger.LogAsync(
+                    "[StartupCheck] Bot ist aktuell in keinem Server bzw. Server noch nicht im Cache..");
                 return;
             }
 
-            discordAccount.IsActive = Models.DiscordUserStatus.Inactive;
-            discordAccount.LeftAt = DateTime.UtcNow;
+            var minecraftAccounts = await _minecraftAccountService.ListMinecraftAccountsAsync();
 
-            var activeAccounts = discordAccount.MinecraftAccounts
-                .Where(x => x.RemovedAt == null)
+            var activeDiscordUserIds = minecraftAccounts.Select(x => x.DiscordUser?.Id).OfType<ulong>().ToHashSet();
+
+            var guildUsers = await guild.GetUsersAsync()
+                .FlattenAsync();
+
+            var guildUserIds = guildUsers
+                .Select(x => x.Id)
+                .ToHashSet();
+
+            var missingUsers = activeDiscordUserIds
+                .Except(guildUserIds)
                 .ToList();
 
-            foreach (var account in activeAccounts)
+            foreach (var discordId in missingUsers)
             {
-                account.RemovedAt = DateTime.UtcNow;
+                try
+                {
+                    await _minecraftAccountService.DiscordUserLeave(discordId);
+                }
+                catch (Exception ex)
+                {
+                    await Logger.LogAsync(
+                        $"[StartupCheck] Failed to process Discord user {discordId}:\n{ex}");
+                }
             }
 
-            await db.SaveChangesAsync();
+            await Logger.LogAsync(
+                $"[StartupCheck] Completed. Checked={activeDiscordUserIds.Count}, Missing={missingUsers.Count}");
+        }
 
-            foreach (var account in activeAccounts)
-            {
-                await _whitelistService.RemoveAsync(account);
-            }
+        private Task UserLeftAsync(SocketGuild guild, SocketUser user)
+        {
+            return _minecraftAccountService.DiscordUserLeave(user.Id);
         }
     }
 }
