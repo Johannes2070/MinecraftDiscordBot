@@ -2,7 +2,7 @@
 
 namespace MinecraftDiscordBot.Services
 {
-    internal interface IPardonService
+    public interface IPardonService
     {
         Task PardonAsync(IEnumerable<MinecraftAccount> accounts);
     }

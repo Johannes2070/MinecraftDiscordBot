@@ -100,6 +100,9 @@ internal class Program
             client.BaseAddress = new Uri("https://api.mojang.com/");
         });
 
+        builder.Services.AddSingleton<IMinecraftProfileService>(sp =>
+            sp.GetRequiredService<MinecraftProfileService>());
+
         builder.Services.AddSingleton<MinecraftAccountService>();
 
         // Add Interface Services

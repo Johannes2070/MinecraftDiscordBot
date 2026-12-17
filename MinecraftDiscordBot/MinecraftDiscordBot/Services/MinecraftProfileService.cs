@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 
 namespace MinecraftDiscordBot.Services
 {
-    public class MinecraftProfileService(HttpClient httpClient)
+    public class MinecraftProfileService(HttpClient httpClient) : IMinecraftProfileService
     {
         private readonly HttpClient _httpClient = httpClient;
 

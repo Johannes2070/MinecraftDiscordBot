@@ -8,12 +8,12 @@ namespace MinecraftDiscordBot.Services
     public class MinecraftAccountService
     {
         private readonly IDbContextFactory<BotDbContext> _dbFactory;
-        private readonly MinecraftProfileService _profileService;
+        private readonly IMinecraftProfileService _profileService;
         private readonly IWhitelistService _whitelistService;
         private readonly IBanService _banService;
         public MinecraftAccountService(
             IDbContextFactory<BotDbContext> dbContextFactory,
-            MinecraftProfileService profileService,
+            IMinecraftProfileService profileService,
             IWhitelistService whitelistService,
             IBanService banService)
         {

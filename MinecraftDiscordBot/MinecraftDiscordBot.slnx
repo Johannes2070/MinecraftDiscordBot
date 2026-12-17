@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="MinecraftDiscordBot.Test/MinecraftDiscordBot.Test.csproj" Id="f34d1b80-3a28-4c6a-a233-5e09d4a04643" />
   <Project Path="MinecraftDiscordBot/MinecraftDiscordBot.csproj" />
 </Solution>
