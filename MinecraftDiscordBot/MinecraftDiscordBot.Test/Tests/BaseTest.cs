@@ -5,11 +5,12 @@ using MinecraftDiscordBot.Database;
 using MinecraftDiscordBot.Services;
 using MinecraftDiscordBot.Test.TestClasses;
 
-namespace MinecraftDiscordBot.Test
+namespace MinecraftDiscordBot.Test.Tests
 {
     [TestClass]
-    public sealed class TestMinecraftAccountService
+    public sealed class BaseTest
     {
+        internal const int seed = 149148832;
         public TestContext TestContext { get; set; } = null!;
 
         [TestMethod]
@@ -48,21 +49,29 @@ namespace MinecraftDiscordBot.Test
 
             MinecraftAccountService minecraftAccountService;
 
-            using (var app = builder.Build())
+            TestMinecarftService testMinecarftService;
+
+            TestMinecraftProfileService testMinecraftProfileService;
+
+            using var app = builder.Build();
+            // Apply database migrations
+            await using (var scope = app.Services.CreateAsyncScope())
             {
-                // Apply database migrations
-                await using (var scope = app.Services.CreateAsyncScope())
-                {
-                    var factory = scope.ServiceProvider
-                        .GetRequiredService<IDbContextFactory<BotDbContext>>();
+                var factory = scope.ServiceProvider
+                    .GetRequiredService<IDbContextFactory<BotDbContext>>();
 
-                    await using var dbContext = await factory.CreateDbContextAsync(TestContext.CancellationToken);
+                await using var dbContext = await factory.CreateDbContextAsync(TestContext.CancellationToken);
 
-                    await dbContext.Database.MigrateAsync(TestContext.CancellationToken);
-                }
-
-                minecraftAccountService = app.Services.GetRequiredService<MinecraftAccountService>();
+                await dbContext.Database.MigrateAsync(TestContext.CancellationToken);
             }
+
+            testMinecarftService = app.Services.GetRequiredService<TestMinecarftService>();
+
+            testMinecraftProfileService = app.Services.GetRequiredService<TestMinecraftProfileService>();
+
+            minecraftAccountService = app.Services.GetRequiredService<MinecraftAccountService>();
+
+            Random random = new(seed);
         }
     }
 }

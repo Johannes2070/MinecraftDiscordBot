@@ -16,7 +16,8 @@
         public ICollection<AuditLog> AuditLogs { get; set; } = [];
     }
 
-    public enum DiscordUserStatus{
+    public enum DiscordUserStatus
+    {
         Active,
         Inactive
     }

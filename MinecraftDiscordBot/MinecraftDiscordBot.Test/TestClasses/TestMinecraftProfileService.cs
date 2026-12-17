@@ -1,4 +1,5 @@
 ﻿using MinecraftDiscordBot.Services;
+using MinecraftDiscordBot.Test.Tests;
 
 namespace MinecraftDiscordBot.Test.TestClasses
 {
@@ -65,10 +66,12 @@ namespace MinecraftDiscordBot.Test.TestClasses
         {
             string name;
 
+            Random random = new(BaseTest.seed);
+
             do
             {
-                name = $"{Adjectives[Random.Shared.Next(Adjectives.Length)]}" +
-                       $"{Animals[Random.Shared.Next(Animals.Length)]}";
+                name = $"{Adjectives[random.Next(Adjectives.Length)]}" +
+                       $"{Animals[random.Next(Animals.Length)]}";
             }
             while (nameToUuid.ContainsKey(name));
 

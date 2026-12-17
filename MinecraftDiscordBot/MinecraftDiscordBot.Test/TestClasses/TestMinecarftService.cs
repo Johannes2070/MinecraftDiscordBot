@@ -8,19 +8,19 @@ namespace MinecraftDiscordBot.Test.TestClasses
     IBanService,
     IPardonService
     {
-        public List<TestMinecraftServiceAction> Actions { get; } = [];
+        public Queue<TestMinecraftServiceAction> Actions { get; } = [];
 
         //IWhitelistService
 
         public Task AddAsync(MinecraftAccount account)
         {
-            Actions.Add(new(TestMinecraftServiceActions.AddWhitelist, account));
+            Actions.Enqueue(new(TestMinecraftServiceActions.AddWhitelist, account));
             return Task.CompletedTask;
         }
 
         public Task RemoveAsync(MinecraftAccount account)
         {
-            Actions.Add(new(TestMinecraftServiceActions.RemoveWhitelist, account));
+            Actions.Enqueue(new(TestMinecraftServiceActions.RemoveWhitelist, account));
             return Task.CompletedTask;
         }
 
@@ -28,8 +28,11 @@ namespace MinecraftDiscordBot.Test.TestClasses
 
         public Task BanAsync(IEnumerable<MinecraftAccount> accounts, string reason)
         {
-            Actions.AddRange(accounts.Select(account =>
-                new TestMinecraftServiceAction(TestMinecraftServiceActions.Ban, account)));
+            foreach (var account in accounts)
+            {
+                Actions.Enqueue(new TestMinecraftServiceAction(TestMinecraftServiceActions.Ban, account));
+
+            }
             return Task.CompletedTask;
         }
 
@@ -37,8 +40,11 @@ namespace MinecraftDiscordBot.Test.TestClasses
 
         public Task PardonAsync(IEnumerable<MinecraftAccount> accounts)
         {
-            Actions.AddRange(accounts.Select(account =>
-                new TestMinecraftServiceAction(TestMinecraftServiceActions.Pardon, account)));
+            foreach (var account in accounts)
+            {
+                Actions.Enqueue(new TestMinecraftServiceAction(TestMinecraftServiceActions.Pardon, account));
+
+            }
             return Task.CompletedTask;
         }
     }
@@ -60,14 +66,15 @@ namespace MinecraftDiscordBot.Test.TestClasses
         public TestMinecraftServiceAction(TestMinecraftServiceActions action, MinecraftAccount account)
         {
             Action = action;
-            Account = new() { 
+            Account = new()
+            {
                 Username = account.Username,
                 Uuid = account.Uuid,
                 RemovedAt = account.RemovedAt,
                 RegisteredAt = account.RegisteredAt
             };
 
-            if(account.DiscordUserId != null)
+            if (account.DiscordUserId != null)
                 Account.SetDiscordUser(new()
                 {
                     Id = account.DiscordUserId.Value

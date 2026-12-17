@@ -11,8 +11,8 @@ namespace MinecraftDiscordBot.Services
             return LogAsync($"[{timestamp}] " +
             $"[{message.Severity}] " +
             $"{message.Source}: " +
-            $"{message.Message}"+ 
-            (message.Exception!= null? "/n"+message.Exception:""));
+            $"{message.Message}" +
+            (message.Exception != null ? "/n" + message.Exception : ""));
         }
 
         public static Task LogAsync(string message)
@@ -28,6 +28,6 @@ namespace MinecraftDiscordBot.Services
         {
             return LogAsync(ex.ToString());
         }
-        
+
     }
 }

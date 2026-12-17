@@ -92,7 +92,7 @@ namespace MinecraftDiscordBot.Services
 
                 BanResult banResult = await BanMinecraftAccountAsync(db, account, reason, bannedByDiscordUserId, token).ConfigureAwait(false);
 
-                await Logger.LogAsync($"[Ban] Minecraft account '{account.Username}' ({account.Uuid}) ban result: {banResult}.").ConfigureAwait(false);
+                await Logger.LogAsync($"[Ban] Minecraft account '{account.Account.Username}' ({account.Account.Uuid}) ban result: {banResult}.").ConfigureAwait(false);
 
                 return banResult;
             }
@@ -137,7 +137,7 @@ namespace MinecraftDiscordBot.Services
 
                 BanResult banResult = await BanMinecraftAccountAsync(db, account, reason, bannedByDiscordUserId, token).ConfigureAwait(false);
 
-                await Logger.LogAsync($"[Ban] Minecraft account '{account.Username}' ({account.Uuid}) ban result: {banResult}.").ConfigureAwait(false);
+                await Logger.LogAsync($"[Ban] Minecraft account '{account.Account.Username}' ({account.Account.Uuid}) ban result: {banResult}.").ConfigureAwait(false);
 
                 return banResult;
             }
@@ -154,7 +154,7 @@ namespace MinecraftDiscordBot.Services
         /// delegates the operation to <see cref="BanDiscordUserAsync"/>.
         /// </summary>
         /// <param name="db">The database context used for the operation.</param>
-        /// <param name="account">The Minecraft account to ban.</param>
+        /// <param name="accountResult">The Minecraft account to ban.</param>
         /// <param name="reason">The reason for the ban.</param>
         /// <param name="bannedByDiscordUserId">The Discord user ID of the user issuing the ban.</param>
         /// <param name="token">A cancellation token to cancel the operation.</param>
@@ -162,8 +162,10 @@ namespace MinecraftDiscordBot.Services
         /// <see cref="BanResult.Success"/> if the Minecraft account was successfully banned;
         /// <see cref="BanResult.AlreadyBanned"/> if the account or its associated Discord user is already banned.
         /// </returns>
-        private async Task<BanResult> BanMinecraftAccountAsync(BotDbContext db, MinecraftAccount account, string reason, ulong bannedByDiscordUserId, CancellationToken token = default)
+        private async Task<BanResult> BanMinecraftAccountAsync(BotDbContext db, GetAccountOrCreateResult accountResult, string reason, ulong bannedByDiscordUserId, CancellationToken token = default)
         {
+            var account = accountResult.Account;
+
             if (account.DiscordUser != null)
             {
                 await Logger.LogAsync($"[Ban] Minecraft account '{account.Username}' ({account.Uuid}) belongs to Discord user {account.DiscordUser.Id}. Applying Discord ban.").ConfigureAwait(false);
@@ -171,7 +173,7 @@ namespace MinecraftDiscordBot.Services
                 return await BanDiscordUserAsync(db, account.DiscordUser, reason, bannedByDiscordUserId, token).ConfigureAwait(false);
             }
 
-            // Check whether the Discord user is already banned
+            // Check whether the MinecraftAccount user is already banned
             var alreadyBanned = await db.Bans
                 .AnyAsync(x =>
                         x.MinecraftAccounts.Any(x => x.Uuid == account.Uuid) &&
@@ -196,6 +198,11 @@ namespace MinecraftDiscordBot.Services
                 BannedAt = bannedAt,
                 IsActive = true
             };
+
+            if (accountResult.Status == AccountStatus.Created)
+            {
+                account.RemovedAt = bannedAt;
+            }
 
             await UpdateAccountAsync(account, token).ConfigureAwait(false);
             ban.MinecraftAccounts.Add(account);
@@ -341,12 +348,13 @@ namespace MinecraftDiscordBot.Services
             await using var db = await _dbFactory.CreateDbContextAsync(token);
 
 
-            return await GetAccountOrCreateAsync(
+            GetAccountOrCreateResult getAccountOrCreateResult = await GetAccountOrCreateAsync(
                 db,
                 minecraftUsername,
                 x => x.Include(x => x.DiscordUser)
                     .Include(x => x.Bans),
                 token).ConfigureAwait(false);
+            return getAccountOrCreateResult.Account;
         }
 
         /// <summary>
@@ -379,10 +387,72 @@ namespace MinecraftDiscordBot.Services
             await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
 
             var user = await GetDiscordUserOrCreateAsync(db, discordId, token: token).ConfigureAwait(false);
-            MinecraftAccount account;
             try
             {
-                account = await GetAccountOrCreateAsync(db, minecraftUsername, token: token).ConfigureAwait(false);
+                GetAccountOrCreateResult getAccountOrCreateResult = await GetAccountOrCreateAsync(db, minecraftUsername, token: token).ConfigureAwait(false);
+
+                var account = getAccountOrCreateResult.Account;
+
+                if (account.DiscordUserId != null)
+                {
+                    if (account.DiscordUserId.Value != user.Id)
+                    {
+                        await db.SaveChangesAsync(token).ConfigureAwait(false);
+                        await Logger.LogAsync($"[Registration] Registration rejected: Minecraft account {account.Uuid} belongs to another Discord user {account.DiscordUserId.Value}.").ConfigureAwait(false);
+                        return RegistrationResult.RegisteredToOtherDiscordUser;
+                    }
+
+                    if (account.RemovedAt == null)
+                    {
+                        await Logger.LogAsync($"[Registration] Account already registered: DiscordId={discordId}, MinecraftName={account.Username}").ConfigureAwait(false);
+                        await db.SaveChangesAsync(token).ConfigureAwait(false);
+                        return RegistrationResult.AlreadyRegistered;
+                    }
+                }
+                else
+                {
+                    account.SetDiscordUser(user);
+                }
+
+                var MinecraftAccountIsBanned = await db.Bans.FirstOrDefaultAsync(x => x.IsActive && x.MinecraftAccounts.Any(x => x.Uuid == account.Uuid), cancellationToken: token).ConfigureAwait(false);
+
+                if (MinecraftAccountIsBanned != null)
+                {
+                    MinecraftAccountIsBanned.DiscordUserId = user.Id;
+
+                    await db.SaveChangesAsync(token).ConfigureAwait(false);
+                    await Logger.LogAsync($"[Registration] Registration rejected: Minecraft account is banned. MinecraftName={account.Username}").ConfigureAwait(false);
+                    return RegistrationResult.MinecraftAccountBanned;
+                }
+
+                // Check whether the Discord user is currently banned
+                var DiscordAccountIsBanned = await db.Bans
+                    .Include(x => x.MinecraftAccounts)
+                    .FirstOrDefaultAsync(x =>
+                        x.DiscordUserId == user.Id &&
+                        x.IsActive, cancellationToken: token).ConfigureAwait(false);
+
+                if (DiscordAccountIsBanned != null)
+                {
+                    // Account is registered, but not active because the owner is banned
+                    account.RemovedAt = DateTime.UtcNow;
+
+                    // Add the new Minecraft account to the existing ban
+                    DiscordAccountIsBanned.MinecraftAccounts.Add(account);
+
+                    await db.SaveChangesAsync(token).ConfigureAwait(false);
+                    await Logger.LogAsync($"[Registration] Account registered but inactive: DiscordId={discordId}, MinecraftName={account.Username}. Discord user is banned.");
+                    return RegistrationResult.RegisteredButBanned;
+                }
+
+                account.RemovedAt = null;
+
+                await db.SaveChangesAsync(token);
+
+                await _whitelistService.AddAsync(account);
+
+                await Logger.LogAsync($"[Registration] Registration successful: DiscordId={discordId}, MinecraftName={account.Username}");
+                return RegistrationResult.Success;
             }
             catch (MinecraftPlayerNotFoundException)
             {
@@ -390,68 +460,6 @@ namespace MinecraftDiscordBot.Services
                 await Logger.LogAsync($"[Registration] Account not found: DiscordId={discordId}, MinecraftName={minecraftUsername}").ConfigureAwait(false);
                 return RegistrationResult.MinecraftAccountNotFound;
             }
-
-
-            if (account.DiscordUserId != null)
-            {
-                if (account.DiscordUserId.Value != user.Id)
-                {
-                    await db.SaveChangesAsync(token).ConfigureAwait(false);
-                    await Logger.LogAsync($"[Registration] Registration rejected: Minecraft account {account.Uuid} belongs to another Discord user {account.DiscordUserId.Value}.").ConfigureAwait(false);
-                    return RegistrationResult.RegisteredToOtherDiscordUser;
-                }
-
-                if (account.RemovedAt == null)
-                {
-                    await Logger.LogAsync($"[Registration] Account already registered: DiscordId={discordId}, MinecraftName={account.Username}").ConfigureAwait(false);
-                    await db.SaveChangesAsync(token).ConfigureAwait(false);
-                    return RegistrationResult.AlreadyRegistered;
-                }
-            }
-            else
-            {
-                account.SetDiscordUser(user);
-            }
-
-            var MinecraftAccountIsBanned = await db.Bans.Where(x => x.IsActive && x.MinecraftAccounts.Any(x => x.Uuid == account.Uuid)).AnyAsync(cancellationToken: token).ConfigureAwait(false);
-
-            if (MinecraftAccountIsBanned)
-            {
-                await Logger.LogAsync($"[Registration] Registration rejected: Minecraft account is banned. MinecraftName={account.Username}").ConfigureAwait(false);
-                await db.SaveChangesAsync(token).ConfigureAwait(false);
-                return RegistrationResult.MinecraftAccountBanned;
-            }
-
-            // Check whether the Discord user is currently banned
-            var DiscordAccountIsBanned = await db.Bans
-                .Include(x => x.MinecraftAccounts)
-                .FirstOrDefaultAsync(x =>
-                    x.DiscordUserId == user.Id &&
-                    x.IsActive, cancellationToken: token).ConfigureAwait(false);
-
-            if (DiscordAccountIsBanned != null)
-            {
-                // Account is registered, but not active because the owner is banned
-                account.RemovedAt = DateTime.UtcNow;
-
-                // Add the new Minecraft account to the existing ban
-                DiscordAccountIsBanned.MinecraftAccounts.Add(account);
-
-                db.MinecraftAccounts.Add(account);
-
-                await db.SaveChangesAsync(token).ConfigureAwait(false);
-                await Logger.LogAsync($"[Registration] Account registered but inactive: DiscordId={discordId}, MinecraftName={account.Username}. Discord user is banned.");
-                return RegistrationResult.RegisteredButBanned;
-            }
-
-            account.RemovedAt = null;
-
-            await db.SaveChangesAsync(token);
-
-            await _whitelistService.AddAsync(account);
-
-            await Logger.LogAsync($"[Registration] Registration successful: DiscordId={discordId}, MinecraftName={account.Username}");
-            return RegistrationResult.Success;
         }
 
 
@@ -522,7 +530,7 @@ namespace MinecraftDiscordBot.Services
         /// <param name="token"></param>
         /// <returns></returns>
         /// <exception cref="MinecraftPlayerNotFoundException"></exception>
-        private async Task<MinecraftAccount> GetAccountOrCreateAsync(
+        private async Task<GetAccountOrCreateResult> GetAccountOrCreateAsync(
             BotDbContext db,
             string minecraftUsername,
             Func<IQueryable<MinecraftAccount>, IQueryable<MinecraftAccount>>? includes = null,
@@ -532,9 +540,9 @@ namespace MinecraftDiscordBot.Services
 
             return result switch
             {
-                AccountAndProfile(var account, _) => account,
-                AccountOnly(var account) => account,
-                ProfileOnly(var profile) => CreateAccount(db, profile),
+                AccountAndProfile(var account, _) => new(account, AccountStatus.Found),
+                AccountOnly(var account) => new(account, AccountStatus.Found),
+                ProfileOnly(var profile) => new(CreateAccount(db, profile), AccountStatus.Created),
                 null => throw new NullReferenceException(nameof(result)),
                 _ => throw new InvalidOperationException("Unknown result type.")
             };
@@ -547,7 +555,7 @@ namespace MinecraftDiscordBot.Services
         /// <param name="token"></param>
         /// <returns></returns>
         /// <exception cref="MinecraftPlayerNotFoundException"></exception>
-        private async Task<MinecraftAccount> GetAccountOrCreateAsync(
+        private async Task<GetAccountOrCreateResult> GetAccountOrCreateAsync(
             BotDbContext db,
             Guid minecraftUuid,
             Func<IQueryable<MinecraftAccount>, IQueryable<MinecraftAccount>>? includes = null,
@@ -557,13 +565,23 @@ namespace MinecraftDiscordBot.Services
 
             return result switch
             {
-                AccountAndProfile(var account, _) => account,
-                AccountOnly(var account) => account,
-                ProfileOnly(var profile) => CreateAccount(db, profile),
+                AccountAndProfile(var account, _) => new(account, AccountStatus.Found),
+                AccountOnly(var account) => new(account, AccountStatus.Found),
+                ProfileOnly(var profile) => new(CreateAccount(db, profile), AccountStatus.Created),
                 null => throw new NullReferenceException(nameof(result)),
                 _ => throw new InvalidOperationException("Unknown result type.")
             };
         }
+
+        public enum AccountStatus
+        {
+            Found,
+            Created
+        }
+
+        public readonly record struct GetAccountOrCreateResult(
+            MinecraftAccount Account,
+            AccountStatus Status);
 
         /// <summary>
         /// 

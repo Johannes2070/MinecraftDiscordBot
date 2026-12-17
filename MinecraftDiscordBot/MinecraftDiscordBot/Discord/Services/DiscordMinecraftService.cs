@@ -49,7 +49,8 @@ namespace MinecraftDiscordBot.Discord.Services
 
         private async Task SendActionAsync(string message)
         {
-            if(_configuration.ActionChannelId == null){
+            if (_configuration.ActionChannelId == null)
+            {
                 throw new InvalidOperationException(
                     $"Discord action channel with ID is null.");
             }
