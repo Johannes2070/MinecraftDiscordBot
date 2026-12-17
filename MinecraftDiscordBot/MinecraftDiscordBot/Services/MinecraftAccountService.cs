@@ -387,6 +387,13 @@ namespace MinecraftDiscordBot.Services
             await using var db = await _dbFactory.CreateDbContextAsync(token).ConfigureAwait(false);
 
             var user = await GetDiscordUserOrCreateAsync(db, discordId, token: token).ConfigureAwait(false);
+
+            if (user.IsActive == DiscordUserStatus.Inactive)
+            {
+                user.IsActive = DiscordUserStatus.Active;
+                user.LeftAt = null;
+            }
+
             try
             {
                 GetAccountOrCreateResult getAccountOrCreateResult = await GetAccountOrCreateAsync(db, minecraftUsername, token: token).ConfigureAwait(false);
@@ -504,10 +511,10 @@ namespace MinecraftDiscordBot.Services
 
             var previousDiscordId = minecraftAccount.DiscordUserId;
 
+            bool wasActive = minecraftAccount.RemovedAt == null;
+
             minecraftAccount.SetDiscordUser(null);
             minecraftAccount.RemovedAt = DateTime.UtcNow;
-
-            bool wasActive = minecraftAccount.RemovedAt == null;
 
             await db.SaveChangesAsync(token).ConfigureAwait(false);
 
@@ -637,11 +644,11 @@ namespace MinecraftDiscordBot.Services
 
             if (account != null)
             {
-                // Get Profile from Mojang
-                profile = (await _profileService.GetProfileAsync(minecraftUuid, token).ConfigureAwait(false)) ?? throw new MinecraftPlayerNotFoundException(minecraftUuid);
-
                 if (update)
                 {
+                    // Get Profile from Mojang
+                    profile = (await _profileService.GetProfileAsync(minecraftUuid, token).ConfigureAwait(false)) ?? throw new MinecraftPlayerNotFoundException(minecraftUuid);
+
                     if (account.RemovedAt != null)
                     {
                         UpdateAccount(account, profile);
